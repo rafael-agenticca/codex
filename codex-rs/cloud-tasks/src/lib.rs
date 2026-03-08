@@ -776,14 +776,22 @@ pub async fn run_main(cli: Cli, _codex_linux_sandbox_exe: Option<PathBuf>) -> an
     stdout.execute(EnableBracketedPaste)?;
     // Enable enhanced key reporting so Shift+Enter is distinguishable from Enter.
     // Some terminals may not support these flags; ignore errors if enabling fails.
-    let _ = crossterm::execute!(
-        std::io::stdout(),
-        PushKeyboardEnhancementFlags(
+    let mut keyboard_flags = None;
+    let in_wsl_vscode = codex_core::env::is_wsl()
+        && matches!(
+            codex_core::terminal::terminal_info().name,
+            codex_core::terminal::TerminalName::VsCode
+        );
+    if !in_wsl_vscode {
+        keyboard_flags = Some(
             KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
                 | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-                | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
-        )
-    );
+                | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS,
+        );
+    }
+    if let Some(flags) = keyboard_flags {
+        let _ = crossterm::execute!(std::io::stdout(), PushKeyboardEnhancementFlags(flags));
+    }
     let backend_ui = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend_ui)?;
     terminal.clear()?;

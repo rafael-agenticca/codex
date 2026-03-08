@@ -45,7 +45,10 @@ use crate::tui::event_stream::EventBroker;
 use crate::tui::event_stream::TuiEventStream;
 #[cfg(unix)]
 use crate::tui::job_control::SuspendContext;
+use codex_core::env::is_wsl;
 use codex_core::config::types::NotificationMethod;
+use codex_core::terminal::TerminalName;
+use codex_core::terminal::terminal_info;
 
 mod event_stream;
 mod frame_rate_limiter;
@@ -59,6 +62,22 @@ pub(crate) const TARGET_FRAME_INTERVAL: Duration = frame_rate_limiter::MIN_FRAME
 /// A type alias for the terminal type used in this application
 pub type Terminal = CustomTerminal<CrosstermBackend<Stdout>>;
 
+fn keyboard_enhancement_flags() -> Option<KeyboardEnhancementFlags> {
+    // VS Code terminal under WSL has partial kitty keyboard protocol behavior
+    // that can break dead-key composition (for example, Portuguese accents).
+    // In this specific environment, disable keyboard enhancement flags entirely.
+    let in_wsl_vscode = is_wsl() && matches!(terminal_info().name, TerminalName::VsCode);
+    if in_wsl_vscode {
+        return None;
+    }
+
+    Some(
+        KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+            | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
+            | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS,
+    )
+}
+
 pub fn set_modes() -> Result<()> {
     execute!(stdout(), EnableBracketedPaste)?;
 
@@ -69,14 +88,9 @@ pub fn set_modes() -> Result<()> {
     // Some terminals (notably legacy Windows consoles) do not support
     // keyboard enhancement flags. Attempt to enable them, but continue
     // gracefully if unsupported.
-    let _ = execute!(
-        stdout(),
-        PushKeyboardEnhancementFlags(
-            KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
-                | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-                | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
-        )
-    );
+    if let Some(flags) = keyboard_enhancement_flags() {
+        let _ = execute!(stdout(), PushKeyboardEnhancementFlags(flags));
+    }
 
     let _ = execute!(stdout(), EnableFocusChange);
     Ok(())
